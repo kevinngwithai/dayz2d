@@ -534,13 +534,14 @@ function loop(now){
 document.getElementById('btnJoin').onclick=()=>{
   const name=document.getElementById('nameInput').value.trim()||'Survivor';
   let srv=document.getElementById('serverInput').value.trim();
-  // 自动推断：默认连当前网站
   if(!srv){
-    const loc=location.host;
-    srv=`ws://${loc}/${encodeURIComponent(name)}`;
+    // 自动连当前网站：页面是 https 就用 wss，http 就用 ws（否则浏览器拦截）
+    const proto = location.protocol==='https:' ? 'wss' : 'ws';
+    srv=`${proto}://${location.host}?name=${encodeURIComponent(name)}`;
   } else {
-    if(!srv.startsWith('ws')) srv='ws://'+srv;
-    srv=srv+'?name='+encodeURIComponent(name);
+    // 手动填：自动补协议 + 名字
+    if(!srv.startsWith('ws://') && !srv.startsWith('wss://')) srv='ws://'+srv;
+    srv = srv + (srv.includes('?')?'&':'?') + 'name='+encodeURIComponent(name);
   }
   connect(srv);
 };
