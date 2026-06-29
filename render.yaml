@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: dayz2d
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /mp.html
+    envVars:
+      - key: NODE_VERSION
+        value: 20.0.0
