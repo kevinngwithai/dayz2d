@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>2D DayZ · 多人在线</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-user-select:none; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#111; font-family:"Segoe UI",Arial,sans-serif; color:#e8e8e8; }
+  #game { display:block; width:100vw; height:100vh; cursor:crosshair; background:#20281a; }
+
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:5; }
+  .hud-stats { position:absolute; left:16px; bottom:16px; display:flex; flex-direction:column; gap:5px; }
+  .stat-row { display:flex; gap:5px; align-items:center; }
+  .stat-bar { width:120px; height:26px; border-radius:5px; background:rgba(0,0,0,.5); border:1px solid rgba(0,0,0,.6); position:relative; overflow:hidden; }
+  .stat-bar .fill { position:absolute; left:0; top:0; bottom:0; transition:width .15s linear; }
+  .stat-bar .name { position:absolute; left:8px; top:50%; transform:translateY(-50%); font-size:11px; text-shadow:0 1px 2px #000; z-index:2; }
+  .stat-bar .val { position:absolute; right:6px; top:50%; transform:translateY(-50%); font-size:10px; text-shadow:0 1px 2px #000; z-index:2; }
+  #statusWarn { position:absolute; left:16px; bottom:135px; display:flex; flex-wrap:wrap; gap:5px; max-width:170px; }
+  .warn-ico { width:28px; height:28px; border-radius:5px; background:rgba(120,10,10,.85); border:1px solid #ff4040; display:flex; align-items:center; justify-content:center; font-size:14px; animation:pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:.7;} 50%{opacity:1;} }
+
+  #notify { position:absolute; top:14px; left:50%; transform:translateX(-50%); text-align:center; pointer-events:none; }
+  #notify .line { background:rgba(0,0,0,.6); display:inline-block; padding:4px 14px; margin:3px 0; border-radius:14px; font-size:13px; }
+  #interactHint { position:absolute; left:50%; top:58%; transform:translateX(-50%); font-size:14px; background:rgba(0,0,0,.6); padding:5px 12px; border-radius:6px; display:none; border:1px solid #555; }
+  #interactHint b { color:#ffd24a; }
+
+  #clock { position:absolute; top:14px; right:16px; background:rgba(0,0,0,.5); padding:5px 12px; border-radius:4px; font-size:13px; color:#cfd; text-align:right; }
+  #clock #ping { font-size:10px; color:#8a7e64; }
+  #envInfo { position:absolute; top:54px; right:16px; background:rgba(0,0,0,.5); padding:6px 12px; border-radius:4px; font-size:12px; text-align:right; min-width:120px; }
+  #envInfo .row { display:flex; justify-content:space-between; gap:10px; }
+  #envInfo .row span:last-child { color:#ffd24a; }
+  #stanceInd { position:absolute; left:50%; bottom:90px; transform:translateX(-50%); background:rgba(0,0,0,.5); padding:3px 14px; border-radius:4px; font-size:12px; }
+
+  #minimap { position:absolute; right:16px; bottom:16px; width:190px; height:190px; border:2px solid #000; border-radius:50%; background:#26321c; overflow:hidden; box-shadow:0 0 0 2px #555,0 4px 14px rgba(0,0,0,.6); }
+  #miniCanvas { width:100%; height:100%; }
+
+  #weaponBar { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); display:flex; gap:8px; pointer-events:auto; }
+  .slot { width:52px; height:52px; background:rgba(0,0,0,.5); border:2px solid #333; border-radius:6px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; position:relative; }
+  .slot.active { border-color:#ffd24a; background:rgba(80,60,10,.55); }
+  .slot .num { position:absolute; top:2px; left:4px; font-size:9px; color:#999; }
+  .slot .ico { font-size:20px; }
+  .slot .ammo { font-size:10px; color:#ffd24a; }
+
+  #scoreboard { position:absolute; top:14px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.55); padding:8px 16px; border-radius:6px; display:flex; gap:16px; font-size:12px; }
+  #scoreboard span b { color:#ffd24a; }
+
+  /* 聊天 */
+  #chat { position:absolute; left:16px; bottom:160px; width:300px; pointer-events:none; }
+  #chatLog { max-height:140px; overflow:hidden; font-size:12px; }
+  #chatLog .msg { background:rgba(0,0,0,.45); padding:2px 8px; margin:1px 0; border-radius:3px; display:inline-block; }
+  #chatLog .msg.sys { color:#8af0a0; }
+  #chatInput { position:absolute; left:16px; bottom:130px; width:300px; background:rgba(0,0,0,.6); border:1px solid #555; color:#fff; padding:6px 10px; border-radius:4px; font-size:13px; display:none; pointer-events:auto; }
+
+  /* 菜单 */
+  #menu { position:fixed; inset:0; z-index:30; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 40%, #3a2a18 0%, #14100a 70%); text-align:center; }
+  #menu h1 { font-size:60px; letter-spacing:10px; color:#d8c089; text-shadow:0 0 30px rgba(220,60,30,.6), 3px 3px 0 #000; }
+  #menu h1 span { color:#e05a2a; }
+  #menu .sub { color:#9a8c70; letter-spacing:6px; margin:4px 0 26px; font-size:13px; }
+  #menu .row { display:flex; gap:10px; align-items:center; margin:6px 0; }
+  #menu input { background:#1a140d; border:1px solid #553; color:#e8d8a0; padding:10px 16px; border-radius:4px; font-size:16px; width:220px; text-align:center; letter-spacing:2px; }
+  #menu button { font-size:18px; padding:12px 40px; background:#b8431f; color:#fff; border:none; border-radius:4px; cursor:pointer; letter-spacing:3px; box-shadow:0 4px 0 #6b260f,0 6px 16px rgba(0,0,0,.5); }
+  #menu button:hover { background:#d04f24; }
+  #menu .help { margin-top:24px; color:#8a7e64; font-size:12px; line-height:1.9; max-width:600px; }
+  #menu .help b { color:#d8c089; }
+  #menu .conn { color:#ffaa44; font-size:13px; margin-top:8px; min-height:18px; }
+
+  /* 拾取面板 */
+  #lootPanel { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:420px; max-width:92vw;
+    background:#1c1610; border:2px solid #555; border-radius:8px; z-index:20; display:none; box-shadow:0 10px 50px rgba(0,0,0,.7); pointer-events:auto; }
+  #lootPanel h3 { padding:12px 16px; background:#2a1f12; color:#ffd24a; border-bottom:1px solid #444; }
+  .loot-item { display:flex; align-items:center; padding:10px 16px; border-bottom:1px solid #2a2218; cursor:pointer; }
+  .loot-item:hover { background:#2a2014; }
+  .loot-item .li-ico { font-size:24px; width:34px; }
+  .loot-item .li-name { flex:1; }
+  #lootPanel .close { padding:10px; text-align:center; color:#888; cursor:pointer; border-top:1px solid #444; }
+
+  /* 背包 */
+  #invPanel { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:440px; max-width:94vw;
+    background:#1c1610; border:2px solid #555; border-radius:8px; z-index:21; display:none; box-shadow:0 10px 50px rgba(0,0,0,.7); pointer-events:auto; }
+  #invPanel h3 { padding:12px 16px; background:#2a1f12; color:#ffd24a; border-bottom:1px solid #444; }
+  #invGrid { display:grid; grid-template-columns:repeat(8,1fr); gap:4px; padding:14px; max-height:280px; overflow-y:auto; }
+  .inv-cell { aspect-ratio:1; background:#2a2218; border:1px solid #3a3024; border-radius:4px; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:20px; position:relative; }
+  .inv-cell:hover { background:#3a2e1c; }
+  #invPanel .close { padding:8px; text-align:center; color:#888; cursor:pointer; border-top:1px solid #444; font-size:12px; }
+
+  #bloodOverlay { position:fixed; inset:0; pointer-events:none; opacity:0; z-index:6; background:radial-gradient(circle at 50% 50%, transparent 40%, rgba(150,0,0,.55) 100%); transition:opacity .4s; }
+  .hide { display:none !important; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hide">
+  <div id="statusWarn"></div>
+  <div class="hud-stats" id="statMatrix"></div>
+  <div id="notify"></div>
+  <div id="interactHint"></div>
+  <div id="scoreboard"><span>玩家在线：<b id="sbOnline">0</b></span><span>你的击杀：<b id="sbKills">0</b></span></div>
+  <div id="clock"><div id="clockTime">06:00</div><div id="ping">--ms</div></div>
+  <div id="envInfo">
+    <div class="row"><span>🌡 体温</span><span id="envTemp">36.6°</span></div>
+    <div class="row"><span>🎒 负重</span><span id="envLoad">轻</span></div>
+  </div>
+  <div id="stanceInd">站立</div>
+  <div id="chat"><div id="chatLog"></div></div>
+  <input id="chatInput" placeholder="回车发送…" maxlength="80">
+  <div id="minimap"><canvas id="miniCanvas" width="190" height="190"></canvas></div>
+  <div id="weaponBar"></div>
+</div>
+<div id="bloodOverlay"></div>
+
+<div id="lootPanel"><h3 id="lootTitle">📦</h3><div id="lootList"></div><div class="close" id="lootClose">关闭 [E/Esc]</div></div>
+<div id="invPanel"><h3>🎒 背包</h3><div id="invGrid"></div><div class="close" id="invClose">关闭 [H]</div></div>
+
+<div id="menu">
+  <h1>2D <span>DAYZ</span></h1>
+  <div class="sub">多 人 在 线 · 生 存 · 对 抗</div>
+  <div class="row"><input id="nameInput" placeholder="输入名字" maxlength="14" value="Survivor"></div>
+  <div class="row">
+    <input id="serverInput" placeholder="服务器地址" value="">
+    <button id="btnJoin">加入游戏</button>
+  </div>
+  <div class="conn" id="connMsg"></div>
+  <div class="help">
+    <p><b>WASD</b>移动 · <b>鼠标</b>瞄准 · <b>左键</b>射击 · <b>R</b>换弹 · <b>Shift</b>奔跑</p>
+    <p><b>C</b>蹲 <b>Z</b>趴 <b>X</b>站 · <b>E</b>搜刮/拾取 · <b>1-5</b>切枪 · <b>V</b>近战 · <b>F</b>自动医疗</p>
+    <p><b>H</b>背包 · <b>T</b>对准玩家标记/取消友军(友军免伤) · <b>Enter</b>聊天</p>
+    <p style="margin-top:12px;color:#c0a070;">服务器地址留空=自动连当前网站。PvP 默认开启，组队后友军免伤。</p>
+  </div>
+</div>
+
+<script src="mp.js"></script>
+</body>
+</html>

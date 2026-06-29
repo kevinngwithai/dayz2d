@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>2D DayZ · 末日生存</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-user-select:none; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#111; font-family:"Segoe UI",Arial,sans-serif; color:#e8e8e8; }
+  #game { display:block; width:100vw; height:100vh; cursor:crosshair; background:#20281a; }
+
+  /* ===== HUD ===== */
+  #hud { position:fixed; inset:0; pointer-events:none; z-index:5; }
+
+  /* DayZ 风格：左下角图标状态矩阵 */
+  .hud-stats { position:absolute; left:16px; bottom:16px; display:flex; flex-direction:column; gap:5px; }
+  .stat-row { display:flex; gap:5px; align-items:center; }
+  .stat-ico { width:30px; height:30px; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:15px; position:relative; background:rgba(0,0,0,.4); border:1px solid rgba(0,0,0,.6); }
+  /* 状态格背景由 JS 上色：低值发红 */
+  .stat-bar { width:120px; height:30px; border-radius:5px; background:rgba(0,0,0,.5); border:1px solid rgba(0,0,0,.6); position:relative; overflow:hidden; }
+  .stat-bar .fill { position:absolute; left:0; top:0; bottom:0; transition:width .15s linear, background .3s; }
+  .stat-bar .name { position:absolute; left:8px; top:50%; transform:translateY(-50%); font-size:11px; text-shadow:0 1px 2px #000; letter-spacing:1px; z-index:2; }
+  .stat-bar .val { position:absolute; right:6px; top:50%; transform:translateY(-50%); font-size:10px; text-shadow:0 1px 2px #000; z-index:2; }
+
+  /* 异常状态警告图标（红色闪） */
+  #statusWarn { position:absolute; left:16px; bottom:135px; display:flex; flex-wrap:wrap; gap:5px; max-width:170px; }
+  .warn-ico { width:30px; height:30px; border-radius:5px; background:rgba(120,10,10,.85); border:1px solid #ff4040; display:flex; align-items:center; justify-content:center; font-size:15px; animation:pulse 1s ease-in-out infinite; box-shadow:0 0 8px rgba(255,40,40,.5); cursor:pointer; }
+  .warn-ico:hover { transform:scale(1.1); }
+  @keyframes pulse { 0%,100%{opacity:.7;} 50%{opacity:1;} }
+
+  /* 小地图 */
+  #minimap { position:absolute; right:16px; bottom:16px; width:190px; height:190px; border:2px solid #000; border-radius:50%; background:#26321c; box-shadow:0 0 0 2px #555, 0 4px 14px rgba(0,0,0,.6); overflow:hidden; }
+  #miniCanvas { width:100%; height:100%; display:block; }
+  .compass { position:absolute; top:6px; left:50%; transform:translateX(-50%); font-size:10px; color:#cfd; letter-spacing:2px; text-shadow:0 1px 2px #000; }
+
+  /* 武器栏 */
+  #weaponBar { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); display:flex; gap:8px; pointer-events:auto; }
+  .slot { width:54px; height:54px; background:rgba(0,0,0,.5); border:2px solid #333; border-radius:6px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; position:relative; }
+  .slot.active { border-color:#ffd24a; background:rgba(80,60,10,.55); }
+  .slot .num { position:absolute; top:2px; left:4px; font-size:9px; color:#999; }
+  .slot .ico { font-size:20px; }
+  .slot .ammo { font-size:10px; color:#ffd24a; margin-top:2px; }
+
+  /* 提示信息 */
+  #notify { position:absolute; top:14px; left:50%; transform:translateX(-50%); text-align:center; pointer-events:none; }
+  #notify .line { background:rgba(0,0,0,.6); display:inline-block; padding:4px 14px; margin:3px 0; border-radius:14px; font-size:13px; animation:fade 0.3s ease; }
+  @keyframes fade { from{opacity:0; transform:translateY(-6px);} to{opacity:1; transform:none;} }
+
+  /* 交互提示 */
+  #interactHint { position:absolute; left:50%; top:58%; transform:translateX(-50%); font-size:14px; color:#fff; background:rgba(0,0,0,.6); padding:5px 12px; border-radius:6px; display:none; border:1px solid #555; }
+  #interactHint b { color:#ffd24a; }
+
+  /* 血液溅射 */
+  #bloodOverlay { position:fixed; inset:0; pointer-events:none; opacity:0; z-index:6;
+    background:radial-gradient(circle at 50% 50%, transparent 40%, rgba(150,0,0,.55) 100%); transition:opacity .4s; }
+
+  /* ===== 开始界面 ===== */
+  #menu { position:fixed; inset:0; z-index:30; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 40%, #3a2a18 0%, #14100a 70%); text-align:center; }
+  #menu h1 { font-size:64px; letter-spacing:10px; color:#d8c089; text-shadow:0 0 30px rgba(220,60,30,.6), 3px 3px 0 #000; margin-bottom:4px; }
+  #menu h1 span { color:#e05a2a; }
+  #menu .sub { color:#9a8c70; letter-spacing:6px; margin-bottom:30px; font-size:13px; }
+  #menu button { font-size:18px; padding:12px 46px; margin:6px; background:#b8431f; color:#fff; border:none; border-radius:4px; cursor:pointer; letter-spacing:3px; box-shadow:0 4px 0 #6b260f, 0 6px 16px rgba(0,0,0,.5); }
+  #menu button:hover { background:#d04f24; }
+  #menu button:active { transform:translateY(2px); box-shadow:0 2px 0 #6b260f; }
+  #menu .help { margin-top:30px; color:#8a7e64; font-size:12px; line-height:1.9; max-width:560px; }
+  #menu .help b { color:#d8c089; }
+
+  /* 死亡界面 */
+  #dead { position:fixed; inset:0; z-index:31; display:none; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(20,5,5,.86); text-align:center; }
+  #dead h1 { font-size:72px; color:#9a1a1a; letter-spacing:14px; text-shadow:0 0 40px rgba(150,0,0,.8); }
+  #dead p { color:#c08a8a; margin:14px 0 26px; font-size:15px; }
+  #dead button { font-size:18px; padding:12px 46px; background:#5a2020; color:#fff; border:none; border-radius:4px; cursor:pointer; letter-spacing:3px; }
+  #dead button:hover { background:#7a2828; }
+
+  /* 拾取面板 */
+  #lootPanel { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:420px; max-width:92vw;
+    background:#1c1610; border:2px solid #555; border-radius:8px; z-index:20; display:none; box-shadow:0 10px 50px rgba(0,0,0,.7); pointer-events:auto; }
+  #lootPanel h3 { padding:12px 16px; background:#2a1f12; color:#ffd24a; border-bottom:1px solid #444; border-radius:6px 6px 0 0; }
+  #lootList { max-height:340px; overflow-y:auto; }
+  .loot-item { display:flex; align-items:center; padding:10px 16px; border-bottom:1px solid #2a2218; cursor:pointer; }
+  .loot-item:hover { background:#2a2014; }
+  .loot-item .li-ico { font-size:24px; width:34px; }
+  .loot-item .li-name { flex:1; }
+  .loot-item .li-name small { color:#8a7e64; display:block; font-size:11px; }
+  .loot-item .li-btn { background:#3a2a18; color:#ffd24a; border:1px solid #5a4528; padding:4px 12px; border-radius:3px; font-size:12px; }
+  #lootPanel .close { padding:10px; text-align:center; color:#888; cursor:pointer; border-top:1px solid #444; }
+  #lootPanel .close:hover { color:#fff; }
+
+  /* 时间显示 */
+  #clock { position:absolute; top:14px; right:16px; background:rgba(0,0,0,.5); padding:5px 12px; border-radius:4px; font-size:13px; color:#cfd; }
+  #clock .phase { font-size:10px; color:#8a7e64; }
+
+  /* 天气 & 姿态指示器 */
+  #envInfo { position:absolute; top:48px; right:16px; background:rgba(0,0,0,.5); padding:6px 12px; border-radius:4px; font-size:12px; text-align:right; min-width:120px; }
+  #envInfo .row { display:flex; justify-content:space-between; gap:10px; }
+  #envInfo .row span:last-child { color:#ffd24a; }
+  #stanceInd { position:absolute; left:50%; bottom:90px; transform:translateX(-50%); background:rgba(0,0,0,.5); padding:3px 14px; border-radius:4px; font-size:12px; letter-spacing:2px; }
+
+  /* 背包面板 */
+  #invPanel { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:460px; max-width:94vw;
+    background:#1c1610; border:2px solid #555; border-radius:8px; z-index:21; display:none; box-shadow:0 10px 50px rgba(0,0,0,.7); pointer-events:auto; }
+  #invPanel h3 { padding:12px 16px; background:#2a1f12; color:#ffd24a; border-bottom:1px solid #444; border-radius:6px 6px 0 0; display:flex; justify-content:space-between; }
+  #invPanel h3 small { color:#8a7e64; font-weight:normal; }
+  #invGrid { display:grid; grid-template-columns:repeat(8, 1fr); gap:4px; padding:14px; max-height:300px; overflow-y:auto; }
+  .inv-cell { aspect-ratio:1; background:#2a2218; border:1px solid #3a3024; border-radius:4px; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; position:relative; font-size:20px; }
+  .inv-cell:hover { background:#3a2e1c; border-color:#6a5028; }
+  .inv-cell .cnt { position:absolute; bottom:1px; right:3px; font-size:9px; color:#ffd24a; text-shadow:0 1px 1px #000; }
+  .inv-cell .dmg { position:absolute; top:1px; left:2px; font-size:8px; color:#888; }
+  #invPanel .inv-tip { padding:8px 16px; color:#aaa; font-size:11px; border-top:1px solid #2a2218; }
+  #invPanel .inv-tip b { color:#ffd24a; }
+  #invPanel .close { padding:8px; text-align:center; color:#888; cursor:pointer; border-top:1px solid #444; font-size:12px; }
+  #invPanel .close:hover { color:#fff; }
+
+  .hide { display:none !important; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- HUD -->
+<div id="hud" class="hide">
+  <div id="statusWarn"></div>
+  <div class="hud-stats" id="statMatrix"></div>
+
+  <div id="notify"></div>
+  <div id="interactHint"></div>
+  <div id="clock"><div id="clockTime">06:00</div><div class="phase" id="clockPhase">清晨</div></div>
+  <div id="envInfo">
+    <div class="row"><span>🌡 温度</span><span id="envTemp">36.5°</span></div>
+    <div class="row"><span>🌤 天气</span><span id="envWeather">晴</span></div>
+    <div class="row"><span>🎒 负重</span><span id="envLoad">轻</span></div>
+  </div>
+  <div id="stanceInd">站立</div>
+
+  <div id="minimap"><div class="compass">N</div><canvas id="miniCanvas" width="190" height="190"></canvas></div>
+
+  <div id="weaponBar"></div>
+</div>
+<div id="bloodOverlay"></div>
+
+<!-- 拾取面板 -->
+<div id="lootPanel">
+  <h3 id="lootTitle">📦 物资箱</h3>
+  <div id="lootList"></div>
+  <div class="close" id="lootClose">关闭 [E / Esc]</div>
+</div>
+
+<!-- 背包面板 -->
+<div id="invPanel">
+  <h3>🎒 背包 <small id="invSlots">0/64</small></h3>
+  <div id="invGrid"></div>
+  <div class="inv-tip">点击物品<b>使用/装备</b> · <b>H</b> 关闭 · 武器有耐久，医疗品按症状对症下药</div>
+  <div class="close" id="invClose">关闭 [H]</div>
+</div>
+
+<!-- 开始界面 -->
+<div id="menu">
+  <h1>2D <span>DAYZ</span></h1>
+  <div class="sub">末 日 生 存 · 搜 刮 · 对 抗</div>
+  <button id="btnStart">开始游戏</button>
+  <div class="help">
+    <p><b>WASD</b> 移动 &nbsp;·&nbsp; <b>鼠标</b> 瞄准 &nbsp;·&nbsp; <b>左键</b> 射击 &nbsp;·&nbsp; <b>R</b> 换弹 &nbsp;·&nbsp; <b>Shift</b> 奔跑</p>
+    <p><b>C</b> 蹲伏 &nbsp;·&nbsp; <b>Z</b> 匍匐 &nbsp;·&nbsp; <b>E</b> 拾取/搜刮 &nbsp;·&nbsp; <b>1-5</b> 切换武器</p>
+    <p><b>F</b> 自动进食/医疗 &nbsp;·&nbsp; <b>H</b> 打开背包使用物品 &nbsp;·&nbsp; <b>V</b> 近战攻击</p>
+    <p style="margin-top:14px;color:#c0a070;">⚠ 这是<b>硬核生存</b>：受伤会<b>出血</b>，被丧尸抓伤会<b>感染</b>，摔伤会<b>骨折</b>。</p>
+    <p>每种症状需要对应的医疗物品——绷带止血、抗生素治感染、夹板治骨折。活到天黑，活到天亮。</p>
+  </div>
+</div>
+
+<!-- 死亡界面 -->
+<div id="dead">
+  <h1>YOU DIED</h1>
+  <p id="deadReason">你在切尔诺的废墟中倒下了。</p>
+  <p id="deadStats"></p>
+  <button id="btnRespawn">重新开始</button>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
